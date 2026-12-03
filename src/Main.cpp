@@ -61,7 +61,7 @@ protected:
         preview_.SetLimitText(0x7ffffffe);
         refresh_.Create(L"刷新", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, {}, this, kRefresh);
         settings_.Create(L"设置", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, {}, this, kSettings);
-        remove_.Create(L"删除选中会话…", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, {}, this, kDelete);
+        remove_.Create(L"删除选中会话", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, {}, this, kDelete);
         path_.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | ES_READONLY | ES_AUTOHSCROLL,
             {}, this, kPath);
         hint_.Create(L"删除会永久移除主会话及其所有子 Agent 文件。请先核对预览和路径。", WS_CHILD | WS_VISIBLE, {}, this);
@@ -168,11 +168,6 @@ protected:
         const int index = list_.GetCurSel();
         if (index == LB_ERR || static_cast<std::size_t>(index) >= files_.size()) return;
         const auto path = files_[index].path;
-        const std::wstring question = L"确定永久删除以下主会话及其所有层级的子 Agent 会话文件吗？\r\n此操作无法撤销。\r\n\r\n" + path.wstring();
-        if (MessageBox(question.c_str(), L"确认永久删除", MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK) {
-            SetStatus(L"已取消删除。");
-            return;
-        }
         // 再次由核心核对目录、扩展名和链接属性，并通过文件句柄删除。
         const auto result = sessions::Delete(root_, path, true, files_[index].sessionId);
         if (result.status == sessions::DeleteStatus::Deleted || result.status == sessions::DeleteStatus::Missing) {

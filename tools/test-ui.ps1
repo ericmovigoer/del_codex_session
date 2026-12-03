@@ -48,17 +48,8 @@ function Select-File([int]$Index) {
     [void][CleanerUI]::SendMessage($script:list, 0x186, [IntPtr]$Index, [IntPtr]::Zero)
     [void][CleanerUI]::SendMessage($script:window, 0x111, [IntPtr](1001 + (1 -shl 16)), $script:list)
 }
-function Start-Delete {
-    [void][CleanerUI]::PostMessage($script:window, 0x111, [IntPtr]1004, [IntPtr]::Zero)
-    Wait-Until { [CleanerUI]::FindProcessWindow($process.Id, '确认永久删除') -ne [IntPtr]::Zero } '删除确认弹窗'
-    return [CleanerUI]::FindProcessWindow($process.Id, '确认永久删除')
-}
-function Close-Dialog([IntPtr]$Dialog, [int]$Button) {
-    $buttonWindow = [CleanerUI]::GetDlgItem($Dialog, $Button)
-    if ($buttonWindow -eq [IntPtr]::Zero) { $buttonWindow = [CleanerUI]::GetDlgItem($Dialog, 2) }
-    if ($buttonWindow -eq [IntPtr]::Zero) { throw '找不到弹窗按钮。' }
-    [void][CleanerUI]::PostMessage($buttonWindow, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
-    Wait-Until { [CleanerUI]::IsWindowEnabled($script:window) } '弹窗关闭'
+function Click-Delete {
+    [void][CleanerUI]::PostMessage($script:remove, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
 }
 function Message([string]$Text) {
     return @{ type='response_item'; payload=@{ type='message'; role='user'; content=@(@{ type='input_text'; text=$Text }) } } | ConvertTo-Json -Depth 6 -Compress
@@ -108,33 +99,24 @@ try {
     Check (![CleanerUI]::Text($preview).Contains('OLD_PREVIEW')) '旧预览没有覆盖新选择'
     Check ([CleanerUI]::Text($preview).Contains("中文`r`n第二行")) '中文及多行预览'
     Check ([CleanerUI]::Text($path) -eq $fast) '完整路径'
-    $dialog = Start-Delete
-    $default = [CleanerUI]::SendMessage($dialog, 0x400, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -band 0xffff
-    Check ($default -eq 2) '删除默认选择取消'
-    Check ([CleanerUI]::Text([CleanerUI]::GetDlgItem($dialog, 65535)).Contains($fast)) '弹窗显示完整路径'
-    Check ([CleanerUI]::Text([CleanerUI]::GetDlgItem($dialog, 65535)).Contains('所有层级的子 Agent')) '弹窗说明级联删除范围'
-    Close-Dialog $dialog 2
-    Check ((Test-Path -LiteralPath $fast) -and (Test-Path -LiteralPath $child) -and (Test-Path -LiteralPath $grandchild)) '取消后主会话和所有子文件仍存在'
     # 最深层子文件只读，失败时主会话和其余子文件应保留。
     [IO.File]::SetAttributes($grandchild, [IO.FileAttributes]::ReadOnly)
-    $dialog = Start-Delete
-    [void][CleanerUI]::PostMessage([CleanerUI]::GetDlgItem($dialog, 1), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+    Click-Delete
     Wait-Until { [CleanerUI]::FindProcessWindow($process.Id, '删除失败') -ne [IntPtr]::Zero } '失败提示'
     $failure = [CleanerUI]::FindProcessWindow($process.Id, '删除失败')
-    Close-Dialog $failure 1
+    [void][CleanerUI]::PostMessage([CleanerUI]::GetDlgItem($failure, 1), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+    Wait-Until { [CleanerUI]::IsWindowEnabled($window) } '失败提示关闭'
     Check ((Test-Path -LiteralPath $fast) -and (Test-Path -LiteralPath $child) -and (Test-Path -LiteralPath $grandchild) -and [CleanerUI]::SendMessage($list, 0x18B, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -eq 2) '子文件删除失败时保留整组和列表项'
     [IO.File]::SetAttributes($grandchild, [IO.FileAttributes]::Normal)
-    $dialog = Start-Delete
-    Close-Dialog $dialog 1
+    Click-Delete
     Wait-Until { [CleanerUI]::SendMessage($list, 0x18B, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -eq 1 } '成功删除后更新列表'
-    Check (!(Test-Path -LiteralPath $fast) -and !(Test-Path -LiteralPath $child) -and !(Test-Path -LiteralPath $grandchild)) '确认后删除主会话及所有层级子文件'
+    Check (!(Test-Path -LiteralPath $fast) -and !(Test-Path -LiteralPath $child) -and !(Test-Path -LiteralPath $grandchild)) '点击后直接删除主会话及所有层级子文件'
     Check (Test-Path -LiteralPath $slow) '另一主会话不受影响'
     Check ([CleanerUI]::Text($preview) -eq '') '删除成功清空预览'
     Check (![CleanerUI]::IsWindowEnabled($remove)) '删除成功禁用按钮'
     Select-File 0
     [IO.File]::Delete($slow)
-    $dialog = Start-Delete
-    Close-Dialog $dialog 1
+    Click-Delete
     Wait-Until { [CleanerUI]::SendMessage($list, 0x18B, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -eq 0 } '外部删除同步列表'
     Check (![CleanerUI]::IsWindowEnabled($remove)) '外部删除后禁用按钮'
     [void][CleanerUI]::SendMessage($window, 0x111, [IntPtr]1003, [IntPtr]::Zero)
